@@ -1,0 +1,154 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>樓層平面圖｜安和慈恩</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/design.css">
+</head>
+<body data-page="plan">
+<script src="assets/app.js"></script>
+
+<main>
+  <div class="split" style="grid-template-columns:200px 1fr;">
+    <!-- 左：樓層選擇 -->
+    <aside class="card tight">
+      <div class="section-label">樓層</div>
+      <div class="stack" id="floors"></div>
+    </aside>
+    <!-- 右：平面 -->
+    <div class="stack">
+      <div class="card tight row" style="justify-content:space-between;">
+        <div class="legend">
+          <span><i style="background:var(--ok-fg)"></i>可使用</span>
+          <span><i style="background:var(--warn-fg)"></i>已保留</span>
+          <span><i style="background:var(--bad-fg)"></i>已使用</span>
+        </div>
+        <div class="stamp" id="rate"></div>
+      </div>
+      <div id="planArea"></div>
+    </div>
+  </div>
+
+  <!-- 右側固定詳情欄（不是彈窗，避免跟一般後台雷同） -->
+  <div class="split" style="margin-top:18px;grid-template-columns:1fr 340px;">
+    <div class="card">
+      <div class="section-label">系統日誌（最近 8 筆）</div>
+      <div class="tbl-wrap"><table><thead><tr><th>時間</th><th>操作者</th><th>內容</th></tr></thead>
+        <tbody id="logs"></tbody></table></div>
+    </div>
+    <aside class="card" id="detail">
+      <div class="section-label">塔位詳情</div>
+      <div class="empty"><b>尚未選取塔位</b>點擊上方任一格子檢視。</div>
+    </aside>
+  </div>
+</main>
+
+<script>
+"use strict";
+const { db, esc, money, log, toast, save } = App;
+let cur = null;   // {building, floor}
+
+/* 由資料反推樓層清單 */
+function buildings() {
+  const m = new Map();
+  db.niches.forEach(n => {
+    if (!m.has(n.building)) m.set(n.building, new Set());
+    m.get(n.building).add(n.floor);
+  });
+  return [...m].map(([b, fs]) => ({ b, fs: [...fs].sort((a,c)=>a-c) }));
+}
+
+function drawFloors() {
+  if (!cur) { const first = buildings()[0]; if (first) cur = { b: first.b, f: first.fs[0] }; }
+  document.getElementById("floors").innerHTML = buildings().map(x =>
+    x.fs.map(f => {
+      const list = db.niches.filter(n => n.building === x.b && n.floor === f);
+      const free = list.filter(n => n.status === "available").length;
+      const on = cur && cur.b === x.b && cur.f === f;
+      return `<button class="btn btn-sm ${on?"btn-main":""}" onclick="select('${esc(x.b)}',${f})">
+        ${esc(x.b)} ${f}F<small class="help"> ${free}/${list.length}</small></button>`;
+    }).join("")).join("");
+}
+
+function select(b, f) { cur = { b, f }; drawFloors(); drawPlan(); }
+window.select = select;
+
+function drawPlan() {
+  const list = db.niches.filter(n => n.building === cur.b && n.floor === cur.f);
+  const c = { available:0, reserved:0, occupied:0 };
+  list.forEach(n => c[n.status]++);
+  document.getElementById("rate").textContent =
+    `${cur.b} ${cur.f}F：可使用 ${c.available}／保留 ${c.reserved}／已使用 ${c.occupied}`;
+
+  const box = document.getElementById("planArea");
+  if (!list.length) { box.innerHTML = `<div class="card"><div class="empty"><b>此樓層尚無資料</b></div></div>`; return; }
+  const areas = [...new Set(list.map(n => n.area))].sort();
+  box.innerHTML = areas.map(a => {
+    const items = list.filter(n => n.area === a).sort((x,y)=>x.code.localeCompare(y.code));
+    const free = items.filter(n => n.status === "available").length;
+    return `<div class="card" style="margin-bottom:14px;">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+        <h3>${esc(a)} 區</h3><span class="help">可使用 ${free}／${items.length}</span></div>
+      <div class="plan">${items.map(n => `
+        <button class="cell ${S_sel===n.id?"sel":""}" data-st="${n.status}" onclick="open_${n.id}()">
+          <span class="c">${esc(n.code.split("-").pop())}</span>
+          <span class="s">${App.NST[n.status].t}</span></button>`).join("")}
+      </div></div>`;
+  }).join("");
+}
+
+/* 每格開一個具名函式，避免 inline onclick 組字錯誤 */
+let S_sel = null;
+function showDetail(id) {
+  const n = db.niches.find(x => x.id === id); if (!n) return;
+  S_sel = id;
+  const regs = db.regs.filter(r => r.nicheId === id);
+  document.getElementById("detail").innerHTML = `
+    <div class="section-label">${esc(n.code)}</div>
+    <dl class="kv" style="margin-bottom:14px;">
+      <dt>位置</dt><dd>${esc(n.building)} ${n.floor}F・${esc(n.area)} 區</dd>
+      <dt>狀態</dt><dd><span class="tag ${App.NST[n.status].tag}">${App.NST[n.status].t}</span></dd>
+      <dt>費用</dt><dd>${money(n.price)}</dd>
+      <dt>安奉者</dt><dd>${n.occupant ? esc(n.occupant) : "（尚無）"}</dd>
+      <dt>登記數</dt><dd>${regs.length} 筆</dd>
+    </dl>
+    ${regs.length ? regs.map(r => {
+      const d = db.deceased.find(x => x.id === r.decId);
+      const m = db.members.find(x => x.id === r.memberId);
+      return `<div class="note" style="margin-bottom:6px;">
+        ${esc(r.date)}・${esc(d?d.name:"—")}・申請人 ${esc(m?m.name:"—")}・${App.PAY[r.pay]}</div>`;
+    }).join("") : `<p class="help">此塔位尚無登記紀錄。</p>`}
+    <div class="row" style="margin-top:14px;">${isAdmin() ? `
+      ${["available","reserved","occupied"].map(s => `
+        <button class="btn btn-sm ${n.status===s?"btn-main":""}" onclick="setStatus(${n.id},'${s}')">${App.NST[s].t}</button>`).join("")}
+      ` : `<span class="help">以管理員身分登入後可更新狀態。</span>`}
+    </div>`;
+}
+window.showDetail = showDetail;
+const isAdmin = () => db.session && db.session.role === "admin";
+function setStatus(id, st) {
+  const n = db.niches.find(x => x.id === id);
+  if (!n || n.status === st) return;
+  n.status = st; if (st !== "occupied") n.occupant = null;
+  save(); log(`${n.code} 狀態更新為「${App.NST[st].t}」`);
+  drawPlan(); showDetail(id); drawLogs(); toast(`${n.code} → ${App.NST[st].t}`, "ok");
+}
+window.setStatus = setStatus;
+["available","reserved","occupied"].forEach(s => {
+  db.niches.forEach(n => { window["open_"+n.id] = () => { showDetail(n.id); drawPlan(); }; });
+});
+
+function drawLogs() {
+  document.getElementById("logs").innerHTML = db.logs.length
+    ? db.logs.slice(0,8).map(l => `<tr><td class="stamp">${esc(l.time)}</td>
+        <td>${esc(l.actor)}</td><td>${esc(l.details)}</td></tr>`).join("")
+    : `<tr><td colspan="3"><div class="empty">尚無操作紀錄。</div></td></tr>`;
+}
+
+drawFloors(); drawPlan(); drawLogs();
+</script>
+</body>
+</html>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>安和慈恩｜個人介面設計（劉振銘）</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/design.css">
+</head>
+<body data-page="index">
+<script src="assets/app.js" defer></script>
+
+<main>
+  <div class="card" style="margin-bottom:16px;">
+    <div class="section-label">系統分析與設計・資管 3A 第 06 組</div>
+    <h1 style="font-size:30px;">靈骨塔塔位管理系統 — 個人介面設計</h1>
+    <p class="help" style="margin-top:6px;">
+      設計語言「墨 & 銅」：左側深色 sidebar、襯線標題、直角卡片、僅用邊線分層。
+      本組三人各自負責不同頁面，以下為<b>劉振銘</b>負責之三頁。
+    </p>
+  </div>
+
+  <div class="grid3" style="margin-bottom:16px;">
+    <a class="card" href="register.html" style="display:block;color:inherit;">
+      <div class="section-label">01</div>
+      <h3>塔位登記精靈</h3>
+      <p class="help">四步驟流程；三重防呆（格式／檢核碼／重複登記）。</p>
+    </a>
+    <a class="card" href="plan.html" style="display:block;color:inherit;">
+      <div class="section-label">02</div>
+      <h3>樓層塔位平面圖</h3>
+      <p class="help">以空間位置呈現狀態；含狀態機與系統日誌。</p>
+    </a>
+    <a class="card" href="members.html" style="display:block;color:inherit;">
+      <div class="section-label">03</div>
+      <h3>會員治理</h3>
+      <p class="help">帳號狀態（啟用／停用／鎖定）與登記紀錄。</p>
+    </a>
+  </div>
+
+  <div class="split">
+    <div class="card">
+      <div class="section-label">設計系統 Design Tokens</div>
+      <dl class="kv">
+        <dt>墨黑</dt><dd><span style="display:inline-block;width:12px;height:12px;background:#14171A;"></span> #14171A</dd>
+        <dt>紙色</dt><dd><span style="display:inline-block;width:12px;height:12px;background:#F6F4EF;border:1px solid #DFDAD0;"></span> #F6F4EF</dd>
+        <dt>銅色</dt><dd><span style="display:inline-block;width:12px;height:12px;background:#A8763E;"></span> #A8763E</dd>
+        <dt>狀態色</dt><dd><span class="tag tag-ok">可使用</span> <span class="tag tag-warn">已保留</span> <span class="tag tag-bad">已使用</span></dd>
+        <dt>字型</dt><dd>標題 Noto Serif TC／內文系統 sans</dd>
+        <dt>圓角</dt><dd>3–4px（不使用陰影，僅以邊線分層）</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <div class="section-label">三頁共用的架構</div>
+      <p class="help" style="margin-bottom:10px;">
+        三頁 HTML 不重複撰寫導覽列，由 <code>assets/app.js</code> 依
+        <code>&lt;body data-page&gt;</code> 自動注入 sidebar 與頂部欄；
+        資料層共用同一份 localStorage schema。
+      </p>
+      <p class="help">本頁同時作為部署入口，避免根路徑 404。</p>
+    </div>
+  </div>
+</main>
+</body>
+</html>

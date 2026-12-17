@@ -1,0 +1,145 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>會員治理｜安和慈恩</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/design.css">
+</head>
+<body data-page="members">
+<script src="assets/app.js"></script>
+
+<main>
+  <div class="card tight row" style="justify-content:space-between;margin-bottom:16px;">
+    <div class="row">
+      <input id="q" placeholder="姓名／電話／身分證" style="width:220px;">
+      <select id="fs" style="width:150px;">
+        <option value="">全部狀態</option><option value="active">啟用</option>
+        <option value="disabled">停用</option><option value="locked">鎖定</option>
+      </select>
+      <button class="btn btn-sm" onclick="App.reset()">重設資料</button>
+    </div>
+    <button class="btn btn-main btn-sm" onclick="openModal()">新增會員</button>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr>
+        <th>會員</th><th>聯絡方式</th><th>身分證</th><th>帳號狀態</th>
+        <th>登記</th><th>建檔</th><th>治理</th>
+      </tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+  </div>
+  <p class="help" style="margin-top:10px;" id="cnt"></p>
+</main>
+
+<div class="mask" id="mask">
+  <form class="modal" id="mf" novalidate>
+    <div class="modal-h"><div class="section-label">新增會員</div><h2>建立帳號</h2></div>
+    <div class="modal-b stack">
+      <div class="grid2">
+        <label>姓名<input id="mN"></label>
+        <label>身分證字號<input id="mI" maxlength="10" placeholder="A123456785"></label>
+      </div>
+      <div class="grid2">
+        <label>電話<input id="mP"></label>
+        <label>信箱<input id="mE" type="email"></label>
+      </div>
+      <label>初始狀態<select id="mS">
+        <option value="active">啟用</option><option value="disabled">停用</option><option value="locked">鎖定</option>
+      </select></label>
+      <span class="err-msg" id="mErr"></span>
+    </div>
+    <div class="modal-f">
+      <button type="button" class="btn" onclick="closeModal()">取消</button>
+      <button type="submit" class="btn btn-main">建立</button>
+    </div>
+  </form>
+</div>
+
+<script>
+"use strict";
+const { db, esc, nid, today, checkID, checkPhone, log, toast, save, AST } = App;
+
+function rows() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const s = document.getElementById("fs").value;
+  return db.members.filter(m =>
+    (!q || [m.name,m.phone,m.email,m.id].some(v => String(v).toLowerCase().includes(q)))
+    && (!s || m.status === s)).sort((a,b) => b.id - a.id);
+}
+
+function maskId(v) { const s = String(v||""); return s.length>4 ? s.slice(0,2)+"*****"+s.slice(-2) : s; }
+
+function draw() {
+  const list = rows();
+  document.getElementById("cnt").textContent = `共 ${list.length} 位會員`;
+  document.getElementById("tb").innerHTML = list.length ? list.map(m => {
+    const regs = db.regs.filter(r => r.memberId === m.id);
+    const paid = regs.filter(r => r.pay === "paid").length;
+    return `<tr>
+      <td><strong>${esc(m.name)}</strong><div class="help">${esc(m.email||"—")}</div></td>
+      <td>${esc(m.phone||"—")}</td>
+      <td class="stamp">${esc(maskId(m.id))}</td>
+      <td><span class="tag ${AST[m.status].tag}">${AST[m.status].t}</span></td>
+      <td>${regs.length} 筆<div class="help">已繳 ${paid}</div></td>
+      <td class="stamp">${esc(m.since)}</td>
+      <td><div class="row">
+        ${m.status!=="active"   ? `<button class="btn btn-sm btn-main" data-id="${m.id}" data-act="active">啟用</button>` : ""}
+        ${m.status!=="disabled" ? `<button class="btn btn-sm" data-id="${m.id}" data-act="disabled">停用</button>` : ""}
+        ${m.status!=="locked"   ? `<button class="btn btn-sm btn-bad" data-id="${m.id}" data-act="locked">鎖定</button>` : ""}
+      </div></td></tr>`;
+  }).join("") : `<tr><td colspan="7"><div class="empty"><b>無符合條件的會員</b>請調整篩選。</div></td></tr>`;
+}
+/* 事件委託：單一 listener 處理所有狀態按鈕，
+   動態新增的列自動生效，不需重建任何函式 */
+document.getElementById("tb").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const id = Number(btn.dataset.id);
+  const st = btn.dataset.act;
+  const m = db.members.find(x => x.id === id);
+  if (!m) return;
+  m.status = st;
+  save();
+  log(`會員 ${m.name} 帳號狀態 → ${AST[st].t}`);
+  draw();
+  toast(`${m.name} → ${AST[st].t}`, "ok");
+});
+
+document.getElementById("q").addEventListener("input", draw);
+document.getElementById("fs").addEventListener("change", draw);
+
+function openModal(){ document.getElementById("mf").reset();
+  document.getElementById("mErr").textContent=""; document.getElementById("mask").classList.add("on"); }
+function closeModal(){ document.getElementById("mask").classList.remove("on"); }
+window.openModal = openModal; window.closeModal = closeModal;
+
+document.getElementById("mf").addEventListener("submit", e => {
+  e.preventDefault();
+  const n = document.getElementById("mN").value.trim();
+  const i = document.getElementById("mI").value.trim().toUpperCase();
+  const p = document.getElementById("mP").value.trim();
+  const err = document.getElementById("mErr");
+  let msg = "";
+  if (!n) msg = "請輸入姓名";
+  else if (!checkID(i).ok) msg = "身分證：" + checkID(i).msg;
+  else if (db.members.some(m => m.id.toUpperCase() === i)) msg = "此身分證字號已建檔";
+  else if (p && !checkPhone(p)) msg = "電話格式有誤";
+  if (msg) { err.textContent = "✗ " + msg; return; }
+  const m = { id: nid(db.members,"id"), name:n, id:i, phone:p,
+              email: document.getElementById("mE").value.trim(),
+              status: document.getElementById("mS").value, since: today() };
+  db.members.push(m); save();
+  log(`新增會員帳號（${m.name}）`);
+  closeModal(); draw(); toast(`已建立會員「${m.name}」`, "ok");
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+draw();
+</script>
+</body>
+</html>
+</body>
+</html>

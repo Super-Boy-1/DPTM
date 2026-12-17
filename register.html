@@ -1,0 +1,286 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>塔位登記｜安和慈恩</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/design.css">
+</head>
+<body data-page="register">
+<script src="assets/app.js"></script>
+
+<main>
+  <ol class="steps" id="steps"></ol>
+  <div id="pane"></div>
+</main>
+
+<script>
+"use strict";
+const { db, esc, money, nid, today, checkID, checkPhone, log, toast, save } = App;
+
+const S = { step: 1, applicant: {}, dec: {}, nicheId: null };
+const STEPS = ["申請人資料", "往生者資料", "選擇塔位", "完成"];
+
+/* ---------- 步驟條 ---------- */
+function drawSteps() {
+  document.getElementById("steps").innerHTML = STEPS.map((t, i) => {
+    const n = i + 1;
+    const cls = n === S.step ? "cur" : (n < S.step ? "done" : "");
+    return `<li class="${cls}"><span class="n">${String(n).padStart(2,"0")}</span><span>${t}</span></li>`;
+  }).join("");
+}
+
+/* ---------- 各步驟渲染 ---------- */
+function draw() {
+  drawSteps();
+  const box = document.getElementById("pane");
+  if (S.step === 1) box.innerHTML = viewApplicant();
+  if (S.step === 2) box.innerHTML = viewDeceased();
+  if (S.step === 3) box.innerHTML = viewPick();
+  if (S.step === 4) box.innerHTML = viewReceipt();
+  bind();
+}
+
+/* ===== 步驟 1：申請人 ===== */
+function viewApplicant() {
+  return `<div class="split">
+    <form class="card stack" id="f1" novalidate>
+      <div class="section-label">01／申請人（責任家屬）</div>
+      <div class="grid2">
+        <label>姓名<input id="aName" value="${esc(S.applicant.name||"")}"></label>
+        <label>身分證字號
+          <input id="aID" value="${esc(S.applicant.id||"")}" maxlength="10" placeholder="A123456785">
+          <span class="err-msg" id="aIDE"></span>
+        </label>
+      </div>
+      <div class="grid2">
+        <label>聯絡電話<input id="aPhone" value="${esc(S.applicant.phone||"")}" placeholder="09xxxxxxxx">
+          <span class="err-msg" id="aPHE"></span></label>
+        <label>電子信箱<input id="aMail" type="email" value="${esc(S.applicant.email||"")}"></label>
+      </div>
+      <div class="row"><button class="btn btn-main" type="submit">下一步 →</button>
+        <button class="btn btn-sm" type="button" onclick="App.reset()">清空全部資料</button></div>
+    </form>
+    <aside class="card">
+      <div class="section-label">即時檢核</div>
+      <dl class="kv" id="chk"></dl>
+      <p class="help" style="margin-top:12px;">檢核碼採官方權重公式（1,2,1,2…），非僅格式檢查。</p>
+    </aside>
+  </div>`;
+}
+
+/* ===== 步驟 2：往生者 ===== */
+function viewDeceased() {
+  return `<div class="split">
+    <form class="card stack" id="f2" novalidate>
+      <div class="section-label">02／往生者</div>
+      <div class="grid2">
+        <label>姓名<input id="dName" value="${esc(S.dec.name||"")}">
+          <span class="err-msg" id="dNameE"></span></label>
+        <label>性別<select id="dGender"><option>男</option><option>女</option></select></label>
+      </div>
+      <div class="grid2">
+        <label>出生日期<input id="dBirth" type="date" value="${esc(S.dec.birth||"")}"></label>
+        <label>逝世日期<input id="dDeath" type="date" value="${esc(S.dec.death||"")}">
+          <span class="err-msg" id="dDateE"></span></label>
+      </div>
+      <label>與申請人關係<input id="dRel" value="${esc(S.dec.rel||"")}" placeholder="父親／母親／配偶"></label>
+      <div class="row"><button class="btn" type="button" onclick="go(1)">← 上一步</button>
+        <button class="btn btn-main" type="submit">下一步：選擇塔位 →</button></div>
+    </form>
+    <aside class="card"><div class="section-label">重複登記檢核</div><div id="dup"></div></aside>
+  </div>`;
+}
+
+/* ===== 步驟 3：選塔位 ===== */
+function viewPick() {
+  const list = db.niches.filter(n => n.status === "available");
+  const floors = [...new Set(list.map(n => n.building + "·" + n.floor + "F"))];
+  return `<div class="split">
+    <div class="card">
+      <div class="section-label">03／可登記塔位（僅列出「可使用」）</div>
+      <div class="row" style="margin-bottom:12px;">
+        <button class="btn btn-sm ${S.floor?"":"btn-main"}" data-f="" onclick="setFloor('')">全部</button>
+        ${floors.map(f=>`<button class="btn btn-sm ${S.floor===f?"btn-main":""}" data-f="${esc(f)}" onclick="setFloor('${esc(f)}')">${esc(f)}</button>`).join("")}
+      </div>
+      ${list.length ? `<div class="plan">${list.map(n => {
+        if (S.floor && (n.building+"·"+n.floor+"F") !== S.floor) return "";
+        return `<button class="cell ${S.nicheId===n.id?"sel":""}" data-st="${n.status}" onclick="pick(${n.id})">
+          <span class="c">${esc(n.code)}</span><span class="s">${App.NST[n.status].t}</span></button>`;
+      }).join("")}</div>`
+      : `<div class="empty"><b>目前無可使用塔位</b>請洽園區櫃檯確認保留中塔位。</div>`}
+    </div>
+    <aside class="card">
+      <div class="section-label">登記摘要</div>
+      <dl class="kv" id="sum"></dl>
+      <div class="row" style="margin-top:14px;">
+        <button class="btn" onclick="go(2)">← 上一步</button>
+        <button class="btn btn-main" id="go4" onclick="commit()" ${S.nicheId?"":"disabled"}>確認登記</button>
+      </div>
+    </aside>
+  </div>`;
+}
+
+/* ===== 步驟 4：收據 ===== */
+function viewReceipt() {
+  const r = db.regs[db.regs.length - 1];
+  const n = db.niches.find(x => x.id === r.nicheId);
+  const d = db.deceased.find(x => x.id === r.decId);
+  const m = db.members.find(x => x.id === r.memberId);
+  return `<div class="receipt">
+    <div class="no">REG-<span id="rno"></span></div>
+    <div class="big">登記完成</div>
+    <dl class="kv">
+      <dt>申請人</dt><dd>${esc(m.name)}（${esc(m.id)}）</dd>
+      <dt>往生者</dt><dd>${esc(d.name)}・${esc(d.gender)}・${esc(d.birth)}～${esc(d.death)}</dd>
+      <dt>安奉塔位</dt><dd>${esc(n.code)}・${esc(n.building)} ${n.floor}F・${esc(n.area)} 區</dd>
+      <dt>狀態</dt><dd><span class="tag tag-bad">已使用</span></dd>
+      <dt>費用</dt><dd>${money(r.fee)}（${App.PAY[r.pay]}）</dd>
+      <dt>登記日</dt><dd>${esc(r.date)}</dd>
+    </dl>
+    <div class="row" style="margin-top:18px;">
+      <a class="btn btn-main" href="plan.html">前往平面圖檢視 →</a>
+      <button class="btn" onclick="again()">再登記一位</button>
+    </div>
+  </div>`;
+}
+
+/* ---------- 互動 ---------- */
+function go(n) { S.step = n; draw(); window.scrollTo(0,0); }
+function again() { S.step = 1; S.applicant = {}; S.dec = {}; S.nicheId = null; draw(); }
+function setFloor(f) { S.floor = f; draw(); }
+function pick(id) { S.nicheId = id; draw(); }
+window.go = go; window.again = again; window.setFloor = setFloor; window.pick = pick;
+
+function bind() {
+  const idEl = document.getElementById("aID");
+  if (idEl) idEl.addEventListener("input", liveCheck);
+  const dn = document.getElementById("dName");
+  if (dn) { dn.addEventListener("input", dup); document.getElementById("dBirth").addEventListener("input", dup); }
+  const f1 = document.getElementById("f1"); if (f1) f1.addEventListener("submit", submit1);
+  const f2 = document.getElementById("f2"); if (f2) f2.addEventListener("submit", submit2);
+  if (S.step === 1) liveCheck();
+  if (S.step === 2) dup();
+  if (S.step === 3) sum();
+  if (S.step === 4) document.getElementById("rno").textContent =
+    "R-" + String(db.regs[db.regs.length-1].id).padStart(6,"0");
+}
+
+/* 步驟 1：三重檢核（格式／檢查碼／是否為既有會員） */
+function liveCheck() {
+  const v = (document.getElementById("aID").value || "").trim().toUpperCase();
+  const e = document.getElementById("aIDE");
+  let r = { ok: true, msg: "" };
+  if (v) { r = checkID(v); }
+  e.textContent = r.msg ? "✗ " + r.msg : (v ? "✓ 檢查碼正確" : "");
+  const hit = v ? db.members.find(m => m.id.toUpperCase() === v) : null;
+  document.getElementById("chk").innerHTML = `
+    <dt>身分證格式</dt><dd style="color:${!v?"var(--text-muted)":(r.ok?"var(--ok-fg)":"var(--bad-fg)")}">${!v?"—":(r.ok?"通過檢查碼":"檢查碼不符")}</dd>
+    <dt>會員比對</dt><dd style="color:${!hit?"var(--ok-fg)":"var(--warn-fg)"}">${hit?`既有帳號 ${esc(hit.name)}`:"查無，將自動建檔"}</dd>
+    <dt>帳號狀態</dt><dd>${hit?`<span class="tag ${App.AST[hit.status].tag}">${App.AST[hit.status].t}</span>`:"—"}</dd>`;
+}
+
+/* 步驟 2：重複登記檢核（姓名＋出生日） */
+function dup() {
+  const name = document.getElementById("dName").value.trim();
+  const birth = document.getElementById("dBirth").value;
+  const box = document.getElementById("dup"); if (!box) return;
+  if (!name || !birth) { box.innerHTML = `<p class="help">填寫姓名與出生日期後自動比對。</p>`; return; }
+  const hit = db.deceased.find(d => d.name === name && d.birth === birth);
+  if (hit) {
+    const r = db.regs.find(x => x.decId === hit.id);
+    const n = r ? db.niches.find(x => x.id === r.nicheId) : null;
+    box.innerHTML = `<div class="note bad">偵測到疑似重複登記<br>
+      既有：${esc(hit.name)}・塔位 ${n ? esc(n.code) : "（尚無登記）"}・登記日 ${r ? esc(r.date) : "—"}</div>`;
+  } else {
+    box.innerHTML = `<div class="note ok">查無相同「姓名＋出生日期」，可建立新登記。</div>`;
+  }
+}
+
+function submit1(e) {
+  e.preventDefault();
+  const name = document.getElementById("aName").value.trim();
+  const idv = document.getElementById("aID").value.trim().toUpperCase();
+  const phone = document.getElementById("aPhone").value.trim();
+  let bad = false;
+  document.getElementById("aName").classList.toggle("err", !name); if (!name) bad = true;
+  const r = checkID(idv);
+  document.getElementById("aID").classList.toggle("err", !r.ok);
+  document.getElementById("aIDE").textContent = r.msg ? "✗ " + r.msg : ""; if (!r.ok) bad = true;
+  const p = checkPhone(phone);
+  document.getElementById("aPhone").classList.toggle("err", !p);
+  document.getElementById("aPHE").textContent = p ? "" : "✗ 行動電話格式有誤"; if (!p) bad = true;
+  if (bad) { toast("申請人資料未通過檢核", "bad"); return; }
+  S.applicant = { name, id: idv, phone, email: document.getElementById("aMail").value.trim() };
+  go(2);
+}
+
+function submit2(e) {
+  e.preventDefault();
+  const name = document.getElementById("dName").value.trim();
+  const birth = document.getElementById("dBirth").value;
+  const death = document.getElementById("dDeath").value;
+  let bad = false;
+  document.getElementById("dNameE").textContent = "";
+  if (!name) { document.getElementById("dName").classList.add("err"); bad = true; }
+  const dateBad = !birth || (death && birth > death) || (death && death > today());
+  document.getElementById("dDateE").textContent = dateBad ? "✗ 日期邏輯有誤" : "";
+  if (dateBad) { document.getElementById("dBirth").classList.add("err"); bad = true; }
+  if (bad) { toast("往生者資料有邏輯錯誤", "bad"); return; }
+  S.dec = { name, gender: document.getElementById("dGender").value, birth, death,
+            rel: document.getElementById("dRel").value.trim() };
+  go(3);
+}
+
+function sum() {
+  const el = document.getElementById("sum"); if (!el) return;
+  const n = db.niches.find(x => x.id === S.nicheId);
+  el.innerHTML = `
+    <dt>申請人</dt><dd>${esc(S.applicant.name || "—")}</dd>
+    <dt>往生者</dt><dd>${esc(S.dec.name || "—")}</dd>
+    <dt>塔位</dt><dd>${n ? esc(n.code) : "未選擇"}</dd>
+    <dt>費用</dt><dd>${n ? money(n.price) : "—"}</dd>`;
+}
+
+/* 送出：寫四張表 + 狀態機 + 日誌 */
+function commit() {
+  const n = db.niches.find(x => x.id === S.nicheId);
+  if (!n) { toast("請先選擇塔位", "bad"); go(3); return; }
+  if (n.status !== "available") { toast("塔位狀態已變更，請重新選擇", "bad"); go(3); return; }
+
+  // 會員：有則沿用，無則建檔；非啟用狀態擋下
+  let m = db.members.find(x => x.id.toUpperCase() === S.applicant.id.toUpperCase());
+  if (!m) {
+    m = { id: nid(db.members,"id"), name: S.applicant.name, id: S.applicant.id,
+          phone: S.applicant.phone, email: S.applicant.email, status: "active", since: today() };
+    db.members.push(m);
+  } else if (m.status !== "active") {
+    toast(`帳號狀態為「${App.AST[m.status].t}」，無法登記，請洽管理員`, "bad"); return;
+  }
+
+  // 往生者：以姓名＋出生日去重
+  let d = db.deceased.find(x => x.name === S.dec.name && x.birth === S.dec.birth);
+  if (!d) {
+    d = { id: nid(db.deceased,"id"), name: S.dec.name, gender: S.dec.gender,
+          birth: S.dec.birth, death: S.dec.death, memberId: m.id, rel: S.dec.rel };
+    db.deceased.push(d);
+  }
+
+  const regId = nid(db.regs, "id");
+  db.regs.push({ id: regId, memberId: m.id, decId: d.id, nicheId: n.id,
+                 date: today(), pay: "unpaid", fee: n.price, method: "現場登記" });
+
+  n.status = "occupied";           // 狀態機：登記後直接轉已使用
+  n.occupant = d.name;
+  save();
+  log(`完成塔位登記 REG-${String(regId).padStart(6,"0")}（${n.code}）`, m.name);
+  go(4);
+}
+window.commit = commit;
+
+draw();
+</script>
+</body>
+</html>
+</body>
+</html>
